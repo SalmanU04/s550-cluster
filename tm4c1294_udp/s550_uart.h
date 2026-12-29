@@ -1,5 +1,5 @@
 /*
- * s550_uart.h
+ * s550_uart.h - Debug console over the USB cable (UART2, 115200 baud).
  *
  *  Created on: Jul 1, 2025
  *      Author: salmanumar
@@ -8,17 +8,9 @@
 #ifndef S550_UART_H_
 #define S550_UART_H_
 
-#include <stdbool.h>
 #include <stdint.h>
-#include <math.h>
-#include "driverlib/uart.h"
-#include "inc/hw_memmap.h"
 
-extern float speed;
-extern float RPM;
-
-extern void interpret_key(unsigned char key_input);
-extern void UARTHandler();
-
+void consoleInit(uint32_t sysClock);
+int  consoleKey(void);      // next key typed, or -1
 
 #endif /* S550_UART_H_ */

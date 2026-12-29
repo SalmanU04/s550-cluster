@@ -1,63 +1,63 @@
-
+/*
+ * s550_udp.c
+ */
 #include "s550_udp.h"
-#include "utils/uartstdio.h"
+#include "s550_config.h"
 #include <string.h>
-#include "third_party/lwip-1.4.1/src/include/lwip/udp.h"
-#include "third_party/lwip-1.4.1/src/include/lwip/pbuf.h"
-#include "third_party/lwip-1.4.1/src/include/ipv4/lwip/ip_addr.h"
 
-//IP and port - Static values TODO: Get correct values
-#define SIM_IP_A    192
-#define SIM_IP_B    168
-#define SIM_IP_C    1
-#define SIM_IP_D    200
+#include "driverlib/interrupt.h"
+#include "utils/lwiplib.h"
+#include "lwip/udp.h"
 
-#define SIM_TX_PORT 5678   // port we SEND to
-#define SIM_RX_PORT 1234   // port we LISTEN on
+volatile uint32_t udpPackets;
+volatile uint32_t udpBadPackets;
 
-SimData_t simData = {0};            // Simulator Data Recv
-ClusterState_t clusterState = {0};  // Data from Cluster to send (should just be start but can add more later)
-volatile bool udpDataReady = false;     // Check if Data Recv
-struct udp_pcb *udpPCB = NULL;
+static struct udp_pcb *udpPCB;
+static ip_addr_t simAddr;           // last sender
+static SimData_t latest;
+static volatile bool fresh;
 
-// Init UDP
-void udpInit(void) {
-    udpPCB = udp_new();
-    if (udpPCB == NULL) {
-        UARTprintf("UDP: failed to create PCB\n");  // Won't work cuz UART is failing
-        return;
-    }
-    udp_bind(udpPCB, IP_ADDR_ANY, SIM_RX_PORT);
-    udp_recv(udpPCB, udpReceiveCallback, NULL);
-    UARTprintf("UDP: listening on port %d\n", SIM_RX_PORT);
-}
-
-// Should fire automatically when a packet arrives
-void udpReceiveCallback(void *arg, struct udp_pcb *pcb, struct pbuf *p, ip_addr_t *addr, u16_t port) {
+// Runs in the Ethernet interrupt when a packet arrives
+static void receiveCallback(void *arg, struct udp_pcb *pcb, struct pbuf *p,
+                            ip_addr_t *addr, u16_t port) {
     if (p == NULL) return;
 
-    if (p->len >= sizeof(SimData_t)) {
-        memcpy(&simData, p->payload, sizeof(SimData_t));
-        udpDataReady = true;
-        UARTprintf("UDP RX: speed=%d rpm=%d gear=%d\n",
-                   simData.speed, simData.rpm, simData.gear);
+    if (pbuf_copy_partial(p, &latest, sizeof(latest), 0) == sizeof(latest)) {
+        simAddr = *addr;
+        fresh = true;
+        udpPackets++;
     } else {
-        UARTprintf("UDP RX: packet too small (%d bytes)\n", p->len);
+        udpBadPackets++;
     }
-
     pbuf_free(p);
 }
 
-// Sending func
-void udpSendClusterState(void) {
-    if (udpPCB == NULL) return;
-    struct pbuf *p = pbuf_alloc(PBUF_TRANSPORT, sizeof(ClusterState_t), PBUF_RAM);
+bool udpInit(void) {
+    udpPCB = udp_new();
+    if (udpPCB == NULL) return false;
+    if (udp_bind(udpPCB, IP_ADDR_ANY, UDP_RX_PORT) != ERR_OK) return false;
+    udp_recv(udpPCB, receiveCallback, NULL);
+    return true;
+}
+
+bool udpGetData(SimData_t *out) {
+    bool wasDisabled = IntMasterDisable();  // no new packet while copying
+    bool got = fresh;
+    if (got) {
+        *out = latest;
+        fresh = false;
+    }
+    if (!wasDisabled) IntMasterEnable();
+    return got;
+}
+
+void udpSendClusterState(const ClusterState_t *state) {
+    struct pbuf *p;
+
+    if (udpPCB == NULL || udpPackets == 0) return;
+    p = pbuf_alloc(PBUF_TRANSPORT, sizeof(*state), PBUF_RAM);
     if (p == NULL) return;
-    memcpy(p->payload, &clusterState, sizeof(ClusterState_t));
-    ip_addr_t destIP;
-    IP4_ADDR(&destIP, SIM_IP_A, SIM_IP_B, SIM_IP_C, SIM_IP_D);
-    udp_sendto(udpPCB, p, &destIP, SIM_TX_PORT);
-
+    memcpy(p->payload, state, sizeof(*state));
+    udp_sendto(udpPCB, p, &simAddr, UDP_TX_PORT);
     pbuf_free(p);
 }
-

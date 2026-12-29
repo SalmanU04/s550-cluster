@@ -1,85 +1,37 @@
+/*
+ * s550_uart.c
+ *
+ * With JP4 and JP5 vertical (CAN position), the USB serial port is UART2 on
+ * PD4/PD5. UART0 can't be used because its pins, PA0/PA1, carry CAN.
+ */
 #include "s550_uart.h"
-#include "s550_cluster.h"
-extern unsigned char key_input;
+#include "s550_config.h"
 
-#define DOWN 0x01
-#define LEFT 0x02
-#define RIGHT 0x04
-#define UP 0x08
-#define ENTER 0x10
+#include <stdbool.h>
+#include "inc/hw_memmap.h"
+#include "driverlib/gpio.h"
+#include "driverlib/pin_map.h"
+#include "driverlib/sysctl.h"
+#include "utils/uartstdio.h"
 
-#define TIME 0.05
-#define ACCELERATOR 21.46
-#define RPM_CHANGE 200
-float speed = 0;        // Global Speed int
-float RPM = 800;        // Base RPM
+#ifndef UART_BUFFERED
+#error "Define UART_BUFFERED for the whole project: printing must not delay CAN"
+#endif
 
+void consoleInit(uint32_t sysClock) {
+    SysCtlPeripheralEnable(SYSCTL_PERIPH_GPIOD);
+    SysCtlPeripheralEnable(SYSCTL_PERIPH_UART2);
+    while (!SysCtlPeripheralReady(SYSCTL_PERIPH_GPIOD)) { }
+    while (!SysCtlPeripheralReady(SYSCTL_PERIPH_UART2)) { }
 
-void increaseSpeed(){
-    RPM += RPM_CHANGE * 0.5;
-    speed += ACCELERATOR * 0.1;
+    GPIOPinConfigure(GPIO_PD4_U2RX);
+    GPIOPinConfigure(GPIO_PD5_U2TX);
+    GPIOPinTypeUART(GPIO_PORTD_BASE, GPIO_PIN_4 | GPIO_PIN_5);
+
+    UARTStdioConfig(2, CONSOLE_BAUD, sysClock);
+    UARTEchoSet(false);
 }
 
-void decreaseSpeed(){
-
-    speed -= ACCELERATOR * 0.2;
-    RPM -= 100;
-    speed = speed < 0 ? 0 : speed;
-    RPM = RPM < 800 ? 800 : RPM;
-}
-
-void idleSpeed(){
-    if (speed > 0){
-        speed -= 0.5;
-        if (speed < 0){
-            speed = 0;
-        }
-    }
-    if (RPM > 800){
-        RPM -= 100;
-        if (RPM < 800){
-            RPM = 800;
-        }
-    }
-
-}
-
-void UARTHandler(){
-    uint32_t status = UARTIntStatus(UART1_BASE, true);
-    UARTIntClear(UART1_BASE, status);
-    if ((status & UART_INT_RX) || (status & UART_INT_RT)) {
-        while (UARTCharsAvail(UART1_BASE)) {
-            key_input = UARTCharGet(UART1_BASE);
-        }
-    }
-}
-void interpret_key(unsigned char key_input){
-    uint8_t wheelData[8] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}; // 0x81 - Controls wheel buttons
-    switch (key_input) {
-        case 'W':
-            wheelData[0] = UP;
-            break;
-        case 'A':
-            wheelData[0] = LEFT;
-            break;
-        case 'S':
-            wheelData[0] = DOWN;
-            break;
-        case 'D':
-            wheelData[0] = RIGHT;
-            break;
-        case 0x0D:      // Enter
-            wheelData[0] = ENTER;
-            break;
-        case 'w':
-            //increaseSpeed();
-            break;
-        case 's':
-            //decreaseSpeed();
-            break;
-        default:
-            //idleSpeed();
-            break;
-    }
-    sendMsg(0x81, wheelData);
+int consoleKey(void) {
+    return UARTRxBytesAvail() ? UARTgetc() : -1;
 }

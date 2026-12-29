@@ -45,6 +45,7 @@
                                     <listOptionValue value="${COM_TI_TIVAWARE_SYMBOLS}"/>
                                     <listOptionValue value="ccs=&quot;ccs&quot;"/>
                                     <listOptionValue value="PART_TM4C1294NCPDT"/>
+                                    <listOptionValue value="UART_BUFFERED"/>
                                     <listOptionValue value="TARGET_IS_TM4C129_RA2"/>
                                     <listOptionValue value="EK_TM4C129_BP1"/>
                                 </option>
@@ -149,6 +150,7 @@
                                     <listOptionValue value="${COM_TI_TIVAWARE_SYMBOLS}"/>
                                     <listOptionValue value="ccs=&quot;ccs&quot;"/>
                                     <listOptionValue value="PART_TM4C1294NCPDT"/>
+                                    <listOptionValue value="UART_BUFFERED"/>
                                     <listOptionValue value="TARGET_IS_TM4C129_RA2"/>
                                     <listOptionValue value="EK_TM4C129_BP1"/>
                                 </option>
